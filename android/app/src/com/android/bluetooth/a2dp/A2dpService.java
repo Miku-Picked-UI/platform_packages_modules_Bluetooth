@@ -158,6 +158,12 @@ public class A2dpService extends ConnectableProfile {
                             Settings.System.getUriFor(KEY_PICKED_DUAL_BT_SECONDARY),
                             false,
                             mDualA2dpObserver);
+            mAdapterService
+                    .getContentResolver()
+                    .registerContentObserver(
+                            Settings.System.getUriFor(KEY_PICKED_DUAL_BT_MIRROR),
+                            false,
+                            mDualA2dpObserver);
             mHandler.post(this::updateDualA2dpPeer);
         } catch (RuntimeException e) {
             Log.w(TAG, "Unable to register dual A2DP observer", e);
@@ -165,6 +171,7 @@ public class A2dpService extends ConnectableProfile {
     }
 
     private static final String KEY_PICKED_DUAL_BT_SECONDARY = "picked_dual_bt_secondary";
+    private static final String KEY_PICKED_DUAL_BT_MIRROR = "picked_dual_bt_mirror";
     private static final String KEY_PICKED_DUAL_BT_DELAYS = "picked_dual_bt_delays";
     private ContentObserver mDualA2dpObserver;
     private final java.util.HashMap<String, Integer> mPeerDelayMs = new java.util.HashMap<>();
@@ -235,9 +242,20 @@ public class A2dpService extends ConnectableProfile {
         setCodecConfigPreference(active, sbc);
         setCodecConfigPreference(dual, sbc);
         mNativeInterface.setDualA2dpPeer(dual);
+        boolean mirror = false;
+        try {
+            mirror =
+                    "1"
+                            .equals(
+                                    Settings.System.getString(
+                                            mAdapterService.getContentResolver(),
+                                            KEY_PICKED_DUAL_BT_MIRROR));
+        } catch (RuntimeException ignored) {
+        }
+        mNativeInterface.setDualA2dpMirror(mirror);
         final int vol = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
         mAdapterService.getAvrcpTargetService().ifPresent(avrcp -> avrcp.sendVolumeChanged(vol));
-        Log.i(TAG, "Dual A2DP enabled: primary=" + active + " secondary=" + dual);
+        Log.i(TAG, "Dual A2DP enabled: primary=" + active + " secondary=" + dual + " mirror=" + mirror);
     }
 
     public static boolean isEnabled() {

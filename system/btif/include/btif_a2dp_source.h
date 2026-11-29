@@ -118,6 +118,7 @@ BT_HDR* btif_a2dp_source_audio_readbuf(void);
 // Miku-Picked UI: Dual A2DP secondary TX queue accessors.
 BT_HDR* btif_a2dp_source_audio_readbuf_dual(void);
 void btif_a2dp_source_set_dual_active(bool active);
+void btif_a2dp_source_set_dual_mirror(bool mirror);
 
 // Dump debug-related information for the A2DP Source module.
 // |fd| is the file descriptor to use for writing the ASCII formatted

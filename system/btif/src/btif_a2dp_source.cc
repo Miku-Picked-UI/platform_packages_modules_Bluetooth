@@ -1096,6 +1096,10 @@ void btif_a2dp_source_set_dual_active(bool active) {
   }
 }
 
+void btif_a2dp_source_set_dual_mirror(bool mirror) {
+  a2dp_sbc_set_dual_mirror(mirror);
+}
+
 static bool btif_a2dp_source_audio_tx_flush_req(void) {
   log::info("state={}", btif_a2dp_source_cb.StateStr());
 

@@ -125,6 +125,11 @@ public class A2dpNativeInterface {
         return setDualA2dpPeerNative(getByteAddress(device));
     }
 
+    /** Miku-Picked UI: set full-stereo mirror mode (true) vs L/R split mode (false). */
+    public void setDualA2dpMirror(boolean mirror) {
+        setDualA2dpMirrorNative(mirror);
+    }
+
     /**
      * Sets the codec configuration preferences.
      *
@@ -162,6 +167,8 @@ public class A2dpNativeInterface {
     private native boolean setActiveDeviceNative(byte[] address);
 
     private native boolean setDualA2dpPeerNative(byte[] address);
+
+    private native void setDualA2dpMirrorNative(boolean mirror);
 
     private native boolean setCodecConfigPreferenceNative(
             byte[] address, BluetoothCodecConfig[] codecConfigArray);

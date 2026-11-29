@@ -66,4 +66,5 @@ uint32_t a2dp_sbc_get_bitrate();
 // the primary SBC encoder encodes Left (L+L) and a secondary SBC encoder
 // encodes Right (R+R) into the dual callback queue with identical timestamps.
 void a2dp_sbc_set_dual_enqueue_callback(a2dp_source_enqueue_callback_t enqueue_callback);
+void a2dp_sbc_set_dual_mirror(bool mirror);
 #endif  // A2DP_SBC_ENCODER_H

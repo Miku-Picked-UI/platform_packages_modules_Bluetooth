@@ -29,6 +29,7 @@
 #include <shared_mutex>
 #include <vector>
 
+#include "btif/include/btif_a2dp_source.h"
 #include "btif/include/btif_av.h"
 #include "btif/include/btif_util.h"
 #include "com_android_bluetooth.h"
@@ -499,6 +500,10 @@ static jboolean setDualA2dpPeerNative(JNIEnv* env, jobject /* object */, jbyteAr
   return (status == BT_STATUS_SUCCESS) ? JNI_TRUE : JNI_FALSE;
 }
 
+static void setDualA2dpMirrorNative(JNIEnv* /* env */, jobject /* object */, jboolean mirror) {
+  btif_a2dp_source_set_dual_mirror(mirror == JNI_TRUE);
+}
+
 static jboolean setCodecConfigPreferenceNative(JNIEnv* env, jobject object, jbyteArray address,
                                                jobjectArray codecConfigArray) {
   std::shared_lock<std::shared_timed_mutex> lock(interface_mutex);
@@ -535,6 +540,7 @@ int register_com_android_bluetooth_a2dp(JNIEnv* env) {
           {"setSilenceDeviceNative", "([BZ)Z", (void*)setSilenceDeviceNative},
           {"setActiveDeviceNative", "([B)Z", (void*)setActiveDeviceNative},
           {"setDualA2dpPeerNative", "([B)Z", (void*)setDualA2dpPeerNative},
+          {"setDualA2dpMirrorNative", "(Z)V", (void*)setDualA2dpMirrorNative},
           {"setCodecConfigPreferenceNative", "([B[Landroid/bluetooth/BluetoothCodecConfig;)Z",
            (void*)setCodecConfigPreferenceNative},
   };

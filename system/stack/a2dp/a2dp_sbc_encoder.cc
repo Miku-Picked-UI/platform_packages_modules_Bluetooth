@@ -115,6 +115,7 @@ static tA2DP_SBC_ENCODER_CB a2dp_sbc_encoder_cb;
 
 // Miku-Picked UI: Dual A2DP secondary SBC encoder state.
 static std::atomic<a2dp_source_enqueue_callback_t> a2dp_sbc_dual_enqueue_cb{nullptr};
+static std::atomic<bool> a2dp_sbc_dual_mirror{false};
 static std::atomic<bool> a2dp_sbc_dual_params_ready{false};
 static SBC_ENC_PARAMS a2dp_sbc_dual_encoder_params;
 static int16_t a2dp_sbc_dual_pcm_a[SBC_MAX_PCM_BUFFER_SIZE];
@@ -124,7 +125,12 @@ void a2dp_sbc_set_dual_enqueue_callback(a2dp_source_enqueue_callback_t enqueue_c
   a2dp_sbc_dual_enqueue_cb.store(enqueue_callback);
   if (enqueue_callback == nullptr) {
     a2dp_sbc_dual_params_ready.store(false);
+    a2dp_sbc_dual_mirror.store(false);
   }
+}
+
+void a2dp_sbc_set_dual_mirror(bool mirror) {
+  a2dp_sbc_dual_mirror.store(mirror);
 }
 
 static void a2dp_sbc_encoder_update(A2dpCodecConfig* a2dp_codec_config, bool* p_restart_input,
@@ -482,7 +488,8 @@ static void a2dp_sbc_encode_frames(uint8_t nb_frame) {
 
   while (nb_frame) {
     a2dp_source_enqueue_callback_t dual_cb = a2dp_sbc_dual_enqueue_cb.load();
-    const bool dual_split = (dual_cb != nullptr && p_encoder_params->s16NumOfChannels == 2);
+    const bool dual_mirror = (dual_cb != nullptr && a2dp_sbc_dual_mirror.load());
+    const bool dual_split = (dual_cb != nullptr && !dual_mirror && p_encoder_params->s16NumOfChannels == 2);
     if (dual_split && !a2dp_sbc_dual_params_ready.load()) {
       memcpy(&a2dp_sbc_dual_encoder_params, p_encoder_params, sizeof(SBC_ENC_PARAMS));
       SBC_Encoder_Init(&a2dp_sbc_dual_encoder_params);
@@ -490,7 +497,7 @@ static void a2dp_sbc_encode_frames(uint8_t nb_frame) {
     }
 
     BT_HDR* p_buf = (BT_HDR*)osi_malloc(A2DP_SBC_BUFFER_SIZE);
-    BT_HDR* p_buf_b = dual_split ? (BT_HDR*)osi_malloc(A2DP_SBC_BUFFER_SIZE) : nullptr;
+    BT_HDR* p_buf_b = (dual_split || dual_mirror) ? (BT_HDR*)osi_malloc(A2DP_SBC_BUFFER_SIZE) : nullptr;
     uint32_t bytes_read = 0;
 
     p_buf->offset = A2DP_SBC_OFFSET;
@@ -564,7 +571,11 @@ static void a2dp_sbc_encode_frames(uint8_t nb_frame) {
        */
       *((uint32_t*)(p_buf + 1)) = a2dp_sbc_encoder_cb.timestamp;
       if (p_buf_b != nullptr) {
-        *((uint32_t*)(p_buf_b + 1)) = a2dp_sbc_encoder_cb.timestamp;
+        if (dual_mirror) {
+          memcpy(p_buf_b, p_buf, sizeof(BT_HDR) + p_buf->offset + p_buf->len);
+        } else {
+          *((uint32_t*)(p_buf_b + 1)) = a2dp_sbc_encoder_cb.timestamp;
+        }
       }
 
       // Timestamp will wrap over to 0 if stream continues on long enough
