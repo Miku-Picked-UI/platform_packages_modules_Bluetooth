@@ -165,7 +165,34 @@ public class A2dpService extends ConnectableProfile {
     }
 
     private static final String KEY_PICKED_DUAL_BT_SECONDARY = "picked_dual_bt_secondary";
+    private static final String KEY_PICKED_DUAL_BT_DELAYS = "picked_dual_bt_delays";
     private ContentObserver mDualA2dpObserver;
+    private final java.util.HashMap<String, Integer> mPeerDelayMs = new java.util.HashMap<>();
+
+    private void updatePeerDelayMs(String mac, int delayMs) {
+        if (TextUtils.isEmpty(mac)) return;
+        if (delayMs > 0) {
+            mPeerDelayMs.put(mac.toUpperCase(java.util.Locale.ROOT), delayMs);
+        } else {
+            mPeerDelayMs.remove(mac.toUpperCase(java.util.Locale.ROOT));
+        }
+        publishPeerDelays();
+    }
+
+    private void publishPeerDelays() {
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, Integer> e : mPeerDelayMs.entrySet()) {
+            if (sb.length() > 0) sb.append(';');
+            sb.append(e.getKey()).append('=').append(e.getValue());
+        }
+        try {
+            Settings.System.putString(
+                    mAdapterService.getContentResolver(),
+                    KEY_PICKED_DUAL_BT_DELAYS,
+                    sb.toString());
+        } catch (RuntimeException ignored) {
+        }
+    }
 
     private void updateDualA2dpPeer() {
         String mac = null;
@@ -902,6 +929,11 @@ public class A2dpService extends ConnectableProfile {
             return;
         }
         BluetoothDevice device = requireNonNull(stackEvent.device);
+        if (stackEvent.type == A2dpStackEvent.EVENT_TYPE_AUDIO_DELAY_REPORTED) {
+            final int delayMs = (stackEvent.valueInt + 5) / 10;
+            final String mac = device.getAddress();
+            mHandler.post(() -> updatePeerDelayMs(mac, delayMs));
+        }
         synchronized (mStateMachines) {
             A2dpStateMachine sm = mStateMachines.get(device);
             if (sm == null) {
@@ -1285,6 +1317,10 @@ public class A2dpService extends ConnectableProfile {
             setActiveDevice(device);
         }
         if (toState == STATE_CONNECTED || toState == STATE_DISCONNECTED) {
+            if (toState == STATE_DISCONNECTED) {
+                final String mac = device.getAddress();
+                mHandler.post(() -> updatePeerDelayMs(mac, 0));
+            }
             mHandler.post(this::updateDualA2dpPeer);
         }
         // When disconnected, ActiveDeviceManager will call setActiveDevice(null)
