@@ -341,7 +341,8 @@ class AvrcpVolumeManager extends AudioDeviceCallback {
             dualMac =
                     Settings.System.getString(
                             mAdapterService.getContentResolver(), "picked_dual_bt_secondary");
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException e) {
+            Log.w(TAG, "syncDualBtPeerVolume(): failed to read dual secondary device", e);
         }
         if (TextUtils.isEmpty(dualMac)
                 || dualMac.equalsIgnoreCase(sourceDevice.getAddress())) {

@@ -250,7 +250,8 @@ public class A2dpService extends ConnectableProfile {
                                     Settings.System.getString(
                                             mAdapterService.getContentResolver(),
                                             KEY_PICKED_DUAL_BT_MIRROR));
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException e) {
+            Log.w(TAG, "updateDualA2dpPeer(): failed to read dual mirror setting", e);
         }
         mNativeInterface.setDualA2dpMirror(mirror);
         final int vol = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
