@@ -196,6 +196,7 @@ extern "C" {
  * number of bytes written. */
 uint32_t SBC_Encode(SBC_ENC_PARAMS* strEncParams, int16_t* input, uint8_t* output);
 void SBC_Encoder_Init(SBC_ENC_PARAMS* strEncParams);
+void SBC_Encoder_SelectSlot(int slot);
 
 #ifdef __cplusplus
 }

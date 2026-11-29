@@ -524,13 +524,17 @@ static void a2dp_sbc_encode_frames(uint8_t nb_frame) {
             a2dp_sbc_dual_pcm_b[s * 2] = r;
             a2dp_sbc_dual_pcm_b[s * 2 + 1] = r;
           }
+          SBC_Encoder_SelectSlot(0);
           output_len = SBC_Encode(p_encoder_params, a2dp_sbc_dual_pcm_a, output);
           uint8_t* output_b = (uint8_t*)(p_buf_b + 1) + p_buf_b->offset + p_buf_b->len;
+          SBC_Encoder_SelectSlot(1);
           uint16_t output_len_b =
                   SBC_Encode(&a2dp_sbc_dual_encoder_params, a2dp_sbc_dual_pcm_b, output_b);
+          SBC_Encoder_SelectSlot(0);
           p_buf_b->len += output_len_b;
           p_buf_b->layer_specific++;
         } else {
+          SBC_Encoder_SelectSlot(0);
           output_len = SBC_Encode(p_encoder_params, input, output);
         }
         last_frame_len = output_len;

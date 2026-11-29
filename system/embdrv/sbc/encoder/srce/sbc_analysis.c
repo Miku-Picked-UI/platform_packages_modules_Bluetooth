@@ -166,8 +166,10 @@
 #pragma arm section zidata = "sbc_s32_analysis_section"
 #endif
 static int32_t s32DCTY[16] = {0};
-static int32_t s32X[ENC_VX_BUFFER_SIZE / 2];
-static int16_t* s16X = (int16_t*)s32X; /* s16X must be 32 bits aligned cf  SHIFTUP_X8_2*/
+static int32_t s32X_slots[2][ENC_VX_BUFFER_SIZE / 2];
+static int16_t ShiftCounter_slots[2] = {0, 0};
+static int sbc_active_slot = 0;
+static int16_t* s16X = (int16_t*)s32X_slots[0]; /* s16X must be 32 bits aligned cf  SHIFTUP_X8_2*/
 #if (SBC_USE_ARM_PRAGMA == TRUE)
 #pragma arm section zidata
 #endif
@@ -1177,7 +1179,20 @@ void SbcAnalysisFilter8(SBC_ENC_PARAMS* pstrEncParams, int16_t* input) {
   }
 }
 
+void SBC_Encoder_SelectSlot(int slot) {
+  int target = (slot == 1) ? 1 : 0;
+  if (target == sbc_active_slot) return;
+  ShiftCounter_slots[sbc_active_slot] = ShiftCounter;
+  sbc_active_slot = target;
+  s16X = (int16_t*)s32X_slots[target];
+  ShiftCounter = ShiftCounter_slots[target];
+}
+
 void SbcAnalysisInit(void) {
-  memset(s16X, 0, ENC_VX_BUFFER_SIZE * sizeof(int16_t));
+  memset(s32X_slots, 0, sizeof(s32X_slots));
+  ShiftCounter_slots[0] = 0;
+  ShiftCounter_slots[1] = 0;
   ShiftCounter = 0;
+  sbc_active_slot = 0;
+  s16X = (int16_t*)s32X_slots[0];
 }
