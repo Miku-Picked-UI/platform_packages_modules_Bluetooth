@@ -42,6 +42,7 @@ import android.bluetooth.BluetoothUuid;
 import android.bluetooth.BufferConstraints;
 import android.companion.CompanionDeviceManager;
 import android.content.Intent;
+import android.database.ContentObserver;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
@@ -49,7 +50,9 @@ import android.media.BluetoothProfileConnectionInfo;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.sysprop.BluetoothProperties;
+import android.text.TextUtils;
 import android.util.Log;
 
 import com.android.bluetooth.BluetoothStatsLog;
@@ -139,6 +142,72 @@ public class A2dpService extends ConnectableProfile {
         Log.d(TAG, "A2DP offload flag set to " + mA2dpOffloadEnabled);
 
         mAudioManager.registerAudioDeviceCallback(mAudioManagerAudioDeviceCallback, mHandler);
+
+        // Miku-Picked UI: observe secondary Bluetooth speaker for Dual Speaker mode.
+        try {
+            mDualA2dpObserver =
+                    new ContentObserver(mHandler) {
+                        @Override
+                        public void onChange(boolean selfChange) {
+                            updateDualA2dpPeer();
+                        }
+                    };
+            mAdapterService
+                    .getContentResolver()
+                    .registerContentObserver(
+                            Settings.System.getUriFor(KEY_PICKED_DUAL_BT_SECONDARY),
+                            false,
+                            mDualA2dpObserver);
+            mHandler.post(this::updateDualA2dpPeer);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Unable to register dual A2DP observer", e);
+        }
+    }
+
+    private static final String KEY_PICKED_DUAL_BT_SECONDARY = "picked_dual_bt_secondary";
+    private ContentObserver mDualA2dpObserver;
+
+    private void updateDualA2dpPeer() {
+        String mac = null;
+        try {
+            mac =
+                    Settings.System.getString(
+                            mAdapterService.getContentResolver(), KEY_PICKED_DUAL_BT_SECONDARY);
+        } catch (RuntimeException e) {
+            return;
+        }
+        if (TextUtils.isEmpty(mac)) {
+            mNativeInterface.setDualA2dpPeer(null);
+            return;
+        }
+        BluetoothDevice active;
+        synchronized (mStateMachines) {
+            active = mActiveDevice;
+        }
+        BluetoothDevice dual = null;
+        for (BluetoothDevice d : getConnectedDevices()) {
+            if (mac.equalsIgnoreCase(d.getAddress()) && !Objects.equals(d, active)) {
+                dual = d;
+                break;
+            }
+        }
+        if (dual == null || active == null) {
+            mNativeInterface.setDualA2dpPeer(null);
+            return;
+        }
+        // Force SBC 48 kHz 16-bit Stereo on both peers so dual split SBC encoding runs cleanly.
+        final BluetoothCodecConfig sbc =
+                new BluetoothCodecConfig.Builder()
+                        .setCodecType(BluetoothCodecConfig.SOURCE_CODEC_TYPE_SBC)
+                        .setCodecPriority(BluetoothCodecConfig.CODEC_PRIORITY_HIGHEST)
+                        .setSampleRate(BluetoothCodecConfig.SAMPLE_RATE_48000)
+                        .setBitsPerSample(BluetoothCodecConfig.BITS_PER_SAMPLE_16)
+                        .setChannelMode(BluetoothCodecConfig.CHANNEL_MODE_STEREO)
+                        .build();
+        setCodecConfigPreference(active, sbc);
+        setCodecConfigPreference(dual, sbc);
+        mNativeInterface.setDualA2dpPeer(dual);
+        Log.i(TAG, "Dual A2DP enabled: primary=" + active + " secondary=" + dual);
     }
 
     public static boolean isEnabled() {
@@ -155,6 +224,14 @@ public class A2dpService extends ConnectableProfile {
         Log.i(TAG, "cleanup()");
 
         // Step 9: Clear active device and stop playing audio
+        mNativeInterface.setDualA2dpPeer(null);
+        if (mDualA2dpObserver != null) {
+            try {
+                mAdapterService.getContentResolver().unregisterContentObserver(mDualA2dpObserver);
+            } catch (RuntimeException ignored) {
+            }
+            mDualA2dpObserver = null;
+        }
         removeActiveDevice(true);
 
         // Step 7: Unregister Audio Device Callback
@@ -527,6 +604,7 @@ public class A2dpService extends ConnectableProfile {
                 }
                 newActiveDevice = mActiveDevice;
             }
+            mHandler.post(this::updateDualA2dpPeer);
 
             // Tasks of Bluetooth are done, and now restore the AudioManager side.
             int rememberedVolume = -1;
@@ -1204,6 +1282,9 @@ public class A2dpService extends ConnectableProfile {
         // Set the active device if only one connected device is supported and it was connected
         if (toState == STATE_CONNECTED && (mMaxConnectedAudioDevices == 1)) {
             setActiveDevice(device);
+        }
+        if (toState == STATE_CONNECTED || toState == STATE_DISCONNECTED) {
+            mHandler.post(this::updateDualA2dpPeer);
         }
         // When disconnected, ActiveDeviceManager will call setActiveDevice(null)
 

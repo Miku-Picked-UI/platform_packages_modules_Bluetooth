@@ -173,6 +173,12 @@ void bta_av_co_audio_stop(tBTA_AV_HNDL bta_av_handle, const RawAddress& peer_add
  ******************************************************************************/
 BT_HDR* bta_av_co_audio_source_data_path(const uint8_t* p_codec_info, uint32_t* p_timestamp);
 
+// Miku-Picked UI: Dual A2DP split data path callouts.
+bool bta_av_co_is_dual_a2dp_active(void);
+BT_HDR* bta_av_co_audio_source_data_path_for_peer(const RawAddress& peer_address,
+                                                  const uint8_t* p_codec_info,
+                                                  uint32_t* p_timestamp);
+
 /*******************************************************************************
  *
  * Function         bta_av_co_audio_drop

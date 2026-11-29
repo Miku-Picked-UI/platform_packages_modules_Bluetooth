@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <atomic>
 #include <cinttypes>
 #include <cstdint>
 
@@ -111,6 +112,16 @@ typedef struct {
 } tA2DP_SBC_ENCODER_CB;
 
 static tA2DP_SBC_ENCODER_CB a2dp_sbc_encoder_cb;
+
+// Miku-Picked UI: Dual A2DP secondary SBC encoder state.
+static std::atomic<a2dp_source_enqueue_callback_t> a2dp_sbc_dual_enqueue_cb{nullptr};
+static SBC_ENC_PARAMS a2dp_sbc_dual_encoder_params;
+static int16_t a2dp_sbc_dual_pcm_a[SBC_MAX_PCM_BUFFER_SIZE];
+static int16_t a2dp_sbc_dual_pcm_b[SBC_MAX_PCM_BUFFER_SIZE];
+
+void a2dp_sbc_set_dual_enqueue_callback(a2dp_source_enqueue_callback_t enqueue_callback) {
+  a2dp_sbc_dual_enqueue_cb.store(enqueue_callback);
+}
 
 static void a2dp_sbc_encoder_update(A2dpCodecConfig* a2dp_codec_config, bool* p_restart_input,
                                     bool* p_restart_output, bool* p_config_updated);
@@ -311,6 +322,9 @@ static void a2dp_sbc_encoder_update(A2dpCodecConfig* a2dp_codec_config, bool* p_
 
   /* Reset the SBC encoder */
   SBC_Encoder_Init(&a2dp_sbc_encoder_cb.sbc_encoder_params);
+  memcpy(&a2dp_sbc_dual_encoder_params, &a2dp_sbc_encoder_cb.sbc_encoder_params,
+         sizeof(SBC_ENC_PARAMS));
+  SBC_Encoder_Init(&a2dp_sbc_dual_encoder_params);
   a2dp_sbc_encoder_cb.tx_sbc_frames = calculate_max_frames_per_packet();
 }
 
@@ -462,12 +476,21 @@ static void a2dp_sbc_encode_frames(uint8_t nb_frame) {
   uint8_t last_frame_len = 0;
 
   while (nb_frame) {
+    a2dp_source_enqueue_callback_t dual_cb = a2dp_sbc_dual_enqueue_cb.load();
+    const bool dual_split = (dual_cb != nullptr && p_encoder_params->s16NumOfChannels == 2);
+
     BT_HDR* p_buf = (BT_HDR*)osi_malloc(A2DP_SBC_BUFFER_SIZE);
+    BT_HDR* p_buf_b = dual_split ? (BT_HDR*)osi_malloc(A2DP_SBC_BUFFER_SIZE) : nullptr;
     uint32_t bytes_read = 0;
 
     p_buf->offset = A2DP_SBC_OFFSET;
     p_buf->len = 0;
     p_buf->layer_specific = 0;
+    if (p_buf_b != nullptr) {
+      p_buf_b->offset = A2DP_SBC_OFFSET;
+      p_buf_b->len = 0;
+      p_buf_b->layer_specific = 0;
+    }
     a2dp_sbc_encoder_cb.stats.media_read_total_expected_packets++;
 
     do {
@@ -481,7 +504,25 @@ static void a2dp_sbc_encode_frames(uint8_t nb_frame) {
       if (a2dp_sbc_read_feeding(&num_bytes)) {
         uint8_t* output = (uint8_t*)(p_buf + 1) + p_buf->offset + p_buf->len;
         int16_t* input = a2dp_sbc_encoder_cb.pcmBuffer;
-        uint16_t output_len = SBC_Encode(p_encoder_params, input, output);
+        uint16_t output_len;
+        if (dual_split && p_buf_b != nullptr) {
+          for (uint16_t s = 0; s < blocm_x_subband; s++) {
+            const int16_t l = input[s * 2];
+            const int16_t r = input[s * 2 + 1];
+            a2dp_sbc_dual_pcm_a[s * 2] = l;
+            a2dp_sbc_dual_pcm_a[s * 2 + 1] = l;
+            a2dp_sbc_dual_pcm_b[s * 2] = r;
+            a2dp_sbc_dual_pcm_b[s * 2 + 1] = r;
+          }
+          output_len = SBC_Encode(p_encoder_params, a2dp_sbc_dual_pcm_a, output);
+          uint8_t* output_b = (uint8_t*)(p_buf_b + 1) + p_buf_b->offset + p_buf_b->len;
+          uint16_t output_len_b =
+                  SBC_Encode(&a2dp_sbc_dual_encoder_params, a2dp_sbc_dual_pcm_b, output_b);
+          p_buf_b->len += output_len_b;
+          p_buf_b->layer_specific++;
+        } else {
+          output_len = SBC_Encode(p_encoder_params, input, output);
+        }
         last_frame_len = output_len;
 
         /* Update SBC frame length */
@@ -508,6 +549,9 @@ static void a2dp_sbc_encode_frames(uint8_t nb_frame) {
        * first SBC frame, i.e the timestamp before including this frame.
        */
       *((uint32_t*)(p_buf + 1)) = a2dp_sbc_encoder_cb.timestamp;
+      if (p_buf_b != nullptr) {
+        *((uint32_t*)(p_buf_b + 1)) = a2dp_sbc_encoder_cb.timestamp;
+      }
 
       // Timestamp will wrap over to 0 if stream continues on long enough
       // (>25H @ 48KHz). The parameters are promoted to 64bit to ensure that
@@ -518,12 +562,18 @@ static void a2dp_sbc_encode_frames(uint8_t nb_frame) {
 
       uint8_t done_nb_frame = remain_nb_frame - nb_frame;
       remain_nb_frame = nb_frame;
+      if (p_buf_b != nullptr && dual_cb != nullptr) {
+        dual_cb(p_buf_b, done_nb_frame, bytes_read);
+      }
       if (!a2dp_sbc_encoder_cb.enqueue_callback(p_buf, done_nb_frame, bytes_read)) {
         return;
       }
     } else {
       a2dp_sbc_encoder_cb.stats.media_read_total_dropped_packets++;
       osi_free(p_buf);
+      if (p_buf_b != nullptr) {
+        osi_free(p_buf_b);
+      }
     }
   }
 }

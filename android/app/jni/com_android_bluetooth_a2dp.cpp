@@ -482,6 +482,23 @@ static jboolean setActiveDeviceNative(JNIEnv* env, jobject /* object */, jbyteAr
   return (status == BT_STATUS_SUCCESS) ? JNI_TRUE : JNI_FALSE;
 }
 
+static jboolean setDualA2dpPeerNative(JNIEnv* env, jobject /* object */, jbyteArray address) {
+  std::shared_lock<std::shared_timed_mutex> lock(interface_mutex);
+
+  jbyte* addr = env->GetByteArrayElements(address, nullptr);
+
+  RawAddress bd_addr = addr ? RawAddress::FromOctets(reinterpret_cast<const uint8_t*>(addr))
+                            : RawAddress::kEmpty;
+
+  log::info("dual_peer={}", bd_addr);
+  bt_status_t status = btif_av_source_set_dual_peer(bd_addr);
+  if (status != BT_STATUS_SUCCESS) {
+    log::error("Failed A2DP set_dual_peer, status: {}", bt_status_text(status));
+  }
+  env->ReleaseByteArrayElements(address, addr, 0);
+  return (status == BT_STATUS_SUCCESS) ? JNI_TRUE : JNI_FALSE;
+}
+
 static jboolean setCodecConfigPreferenceNative(JNIEnv* env, jobject object, jbyteArray address,
                                                jobjectArray codecConfigArray) {
   std::shared_lock<std::shared_timed_mutex> lock(interface_mutex);
@@ -517,6 +534,7 @@ int register_com_android_bluetooth_a2dp(JNIEnv* env) {
           {"disconnectA2dpNative", "([B)Z", (void*)disconnectA2dpNative},
           {"setSilenceDeviceNative", "([BZ)Z", (void*)setSilenceDeviceNative},
           {"setActiveDeviceNative", "([B)Z", (void*)setActiveDeviceNative},
+          {"setDualA2dpPeerNative", "([B)Z", (void*)setDualA2dpPeerNative},
           {"setCodecConfigPreferenceNative", "([B[Landroid/bluetooth/BluetoothCodecConfig;)Z",
            (void*)setCodecConfigPreferenceNative},
   };

@@ -2130,15 +2130,24 @@ void bta_av_data_path(tBTA_AV_SCB* p_scb, tBTA_AV_DATA* /* p_data */) {
     timestamp = *reinterpret_cast<uint32_t*>(p_buf + 1);
   } else {
     new_buf = true;
-    /* A2DP_list empty, call co_data, dup data to other channels */
-    p_buf = p_scb->p_cos->data(p_scb->cfg.codec_info, &timestamp);
+    if (bta_av_co_is_dual_a2dp_active()) {
+      p_buf = bta_av_co_audio_source_data_path_for_peer(
+              p_scb->PeerAddress(), p_scb->cfg.codec_info, &timestamp);
+      if (p_buf) {
+        /* use the offset area for the time stamp */
+        *reinterpret_cast<uint32_t*>(p_buf + 1) = timestamp;
+      }
+    } else {
+      /* A2DP_list empty, call co_data, dup data to other channels */
+      p_buf = p_scb->p_cos->data(p_scb->cfg.codec_info, &timestamp);
 
-    if (p_buf) {
-      /* use the offset area for the time stamp */
-      *reinterpret_cast<uint32_t*>(p_buf + 1) = timestamp;
+      if (p_buf) {
+        /* use the offset area for the time stamp */
+        *reinterpret_cast<uint32_t*>(p_buf + 1) = timestamp;
 
-      /* dup the data to other channels */
-      bta_av_dup_audio_buf(p_scb, p_buf);
+        /* dup the data to other channels */
+        bta_av_dup_audio_buf(p_scb, p_buf);
+      }
     }
   }
 

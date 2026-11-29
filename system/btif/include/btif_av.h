@@ -100,6 +100,7 @@ bt_status_t btif_av_source_connect(const RawAddress& peer_address);
 bt_status_t btif_av_source_disconnect(const RawAddress& peer_address);
 bt_status_t btif_av_source_set_silence_device(const RawAddress& peer_address, bool silence);
 bt_status_t btif_av_source_set_active_device(const RawAddress& peer_address);
+bt_status_t btif_av_source_set_dual_peer(const RawAddress& peer_address);
 bt_status_t btif_av_source_set_codec_config_preference(
         const RawAddress& peer_address, std::vector<btav_a2dp_codec_config_t> codec_preferences);
 void btif_av_source_cleanup();
@@ -123,6 +124,9 @@ enum class A2dpType { kSource, kSink, kUnknown };
  * When the local device is A2DP source, get the address of the active peer.
  */
 RawAddress btif_av_source_active_peer(void);
+RawAddress btif_av_source_dual_peer(void);
+bool btif_av_source_has_dual_peer(void);
+bool btif_av_source_is_dual_peer(const RawAddress& peer_address);
 
 /**
  * When the local device is A2DP sink, get the address of the active peer.

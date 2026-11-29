@@ -458,6 +458,10 @@ public:
    */
   const RawAddress& ActivePeer() const { return active_peer_; }
 
+  const RawAddress& DualPeer() const { return dual_peer_; }
+
+  void SetDualPeer(const RawAddress& peer_address);
+
   /**
    * Check whether peer is silenced
    *
@@ -643,6 +647,7 @@ private:
   std::map<RawAddress, BtifAvPeer*> peers_;
   std::set<RawAddress> silenced_peers_;
   RawAddress active_peer_;
+  RawAddress dual_peer_;
   std::map<uint8_t, tBTA_AV_HNDL> peer_id2bta_handle_;
   // protect for BtifAvSource::peers_
   mutable std::recursive_mutex btifavsource_peers_lock_;
@@ -1306,6 +1311,41 @@ void BtifAvSource::DumpPeersInfo(int fd) {
     if (peer != nullptr) {
       btif_debug_av_peer_dump(fd, *peer);
     }
+  }
+}
+
+void BtifAvSource::SetDualPeer(const RawAddress& peer_address) {
+  std::lock_guard<std::recursive_mutex> lock(btifavsource_peers_lock_);
+  const RawAddress prev = dual_peer_;
+  if (prev == peer_address) {
+    return;
+  }
+  if (!prev.IsEmpty()) {
+    BtifAvPeer* prev_peer = FindPeer(prev);
+    if (prev_peer != nullptr &&
+        prev_peer->StateMachine().StateId() == BtifAvStateMachine::kStateStarted) {
+      btif_av_source_dispatch_sm_event(prev, BTIF_AV_SUSPEND_STREAM_REQ_EVT);
+    }
+  }
+  if (peer_address.IsEmpty() || peer_address == active_peer_) {
+    dual_peer_ = RawAddress::kEmpty;
+    btif_a2dp_source_set_dual_active(false);
+    return;
+  }
+  BtifAvPeer* new_peer = FindPeer(peer_address);
+  if (new_peer == nullptr) {
+    log::warn("SetDualPeer: peer {} not connected", peer_address);
+    dual_peer_ = RawAddress::kEmpty;
+    btif_a2dp_source_set_dual_active(false);
+    return;
+  }
+  dual_peer_ = peer_address;
+  btif_a2dp_source_set_dual_active(true);
+  BtifAvPeer* active = FindPeer(active_peer_);
+  if (active != nullptr &&
+      active->StateMachine().StateId() == BtifAvStateMachine::kStateStarted &&
+      new_peer->StateMachine().StateId() == BtifAvStateMachine::kStateOpened) {
+    btif_av_source_dispatch_sm_event(dual_peer_, BTIF_AV_START_STREAM_REQ_EVT);
   }
 }
 
@@ -2292,10 +2332,11 @@ bool BtifAvStateMachine::StateOpened::ProcessEvent(uint32_t event, void* p_data)
       // channel.
       bool should_suspend = false;
       if (peer_.IsSink()) {
+        const bool is_dual_peer = btif_av_source_is_dual_peer(peer_.PeerAddress());
         if (!peer_.CheckFlags(BtifAvPeer::kFlagPendingStart | BtifAvPeer::kFlagRemoteSuspend)) {
           log::warn("Peer {} : trigger Suspend as remote initiated", peer_.PeerAddress());
           should_suspend = true;
-        } else if (!peer_.IsActivePeer()) {
+        } else if (!peer_.IsActivePeer() && !is_dual_peer) {
           log::warn("Peer {} : trigger Suspend as non-active", peer_.PeerAddress());
           should_suspend = true;
         }
@@ -2303,10 +2344,13 @@ bool BtifAvStateMachine::StateOpened::ProcessEvent(uint32_t event, void* p_data)
         // Invoke the started handler only when initiator.
         log::info("Peer should suspend: {}", should_suspend);
 
-        if (!should_suspend &&
-            btif_a2dp_on_started(peer_.PeerAddress(), &p_av->start, A2dpType::kSource)) {
-          // Only clear pending flag after acknowledgement
-          peer_.ClearFlags(BtifAvPeer::kFlagPendingStart);
+        if (!should_suspend) {
+          if (is_dual_peer) {
+            peer_.ClearFlags(BtifAvPeer::kFlagPendingStart);
+          } else if (btif_a2dp_on_started(peer_.PeerAddress(), &p_av->start, A2dpType::kSource)) {
+            // Only clear pending flag after acknowledgement
+            peer_.ClearFlags(BtifAvPeer::kFlagPendingStart);
+          }
         }
       }
 
@@ -3690,6 +3734,22 @@ void btif_av_sink_cleanup(void) {
 }
 
 RawAddress btif_av_source_active_peer(void) { return btif_av_source.ActivePeer(); }
+RawAddress btif_av_source_dual_peer(void) { return btif_av_source.DualPeer(); }
+bool btif_av_source_has_dual_peer(void) { return !btif_av_source.DualPeer().IsEmpty(); }
+bool btif_av_source_is_dual_peer(const RawAddress& peer_address) {
+  const RawAddress dual = btif_av_source.DualPeer();
+  return !dual.IsEmpty() && dual == peer_address;
+}
+
+bt_status_t btif_av_source_set_dual_peer(const RawAddress& peer_address) {
+  log::info("dual_peer={}", peer_address);
+  if (!btif_av_source.Enabled()) {
+    return BT_STATUS_NOT_READY;
+  }
+  do_in_main_thread(base::BindOnce(&BtifAvSource::SetDualPeer,
+                                   base::Unretained(&btif_av_source), peer_address));
+  return BT_STATUS_SUCCESS;
+}
 RawAddress btif_av_sink_active_peer(void) { return btif_av_sink.ActivePeer(); }
 
 bool btif_av_is_sink_enabled(void) { return btif_av_sink.Enabled(); }
@@ -3700,6 +3760,10 @@ void btif_av_stream_start(const A2dpType /*local_a2dp_type*/) {
   log::info("");
 
   btif_av_source_dispatch_sm_event(btif_av_source_active_peer(), BTIF_AV_START_STREAM_REQ_EVT);
+  const RawAddress dual_peer = btif_av_source_dual_peer();
+  if (!dual_peer.IsEmpty() && dual_peer != btif_av_source_active_peer()) {
+    btif_av_source_dispatch_sm_event(dual_peer, BTIF_AV_START_STREAM_REQ_EVT);
+  }
 }
 
 void btif_av_stream_start_with_latency(bool use_latency_mode) {
@@ -3713,6 +3777,12 @@ void btif_av_stream_start_with_latency(bool use_latency_mode) {
   do_in_main_thread(base::BindOnce(&btif_av_handle_event,
                                    AVDT_TSEP_SNK,  // peer_sep
                                    btif_av_source_active_peer(), kBtaHandleUnknown, btif_av_event));
+  const RawAddress dual_peer = btif_av_source_dual_peer();
+  if (!dual_peer.IsEmpty() && dual_peer != btif_av_source_active_peer()) {
+    do_in_main_thread(base::BindOnce(&btif_av_handle_event,
+                                     AVDT_TSEP_SNK,  // peer_sep
+                                     dual_peer, kBtaHandleUnknown, btif_av_event));
+  }
 }
 
 void btif_av_stream_stop(const RawAddress& peer_address) {

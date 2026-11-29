@@ -120,6 +120,11 @@ public class A2dpNativeInterface {
         return setActiveDeviceNative(getByteAddress(device));
     }
 
+    /** Miku-Picked UI: set or clear the secondary A2DP peer for Dual Speaker mode. */
+    public boolean setDualA2dpPeer(BluetoothDevice device) {
+        return setDualA2dpPeerNative(getByteAddress(device));
+    }
+
     /**
      * Sets the codec configuration preferences.
      *
@@ -155,6 +160,8 @@ public class A2dpNativeInterface {
     private native boolean setSilenceDeviceNative(byte[] address, boolean silence);
 
     private native boolean setActiveDeviceNative(byte[] address);
+
+    private native boolean setDualA2dpPeerNative(byte[] address);
 
     private native boolean setCodecConfigPreferenceNative(
             byte[] address, BluetoothCodecConfig[] codecConfigArray);

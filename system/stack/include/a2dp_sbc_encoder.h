@@ -61,4 +61,9 @@ void a2dp_sbc_send_frames(uint64_t timestamp_us);
 // Get SBC bitrate
 // Returns |uint32_t| bitrate in bits per second
 uint32_t a2dp_sbc_get_bitrate();
+
+// Miku-Picked UI: Dual A2DP split encoding. When set to a non-null callback,
+// the primary SBC encoder encodes Left (L+L) and a secondary SBC encoder
+// encodes Right (R+R) into the dual callback queue with identical timestamps.
+void a2dp_sbc_set_dual_enqueue_callback(a2dp_source_enqueue_callback_t enqueue_callback);
 #endif  // A2DP_SBC_ENCODER_H

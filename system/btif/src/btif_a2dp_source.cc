@@ -59,6 +59,7 @@
 #include "osi/include/fixed_queue.h"
 #include "osi/include/wakelock.h"
 #include "stack/include/a2dp_sbc_constants.h"
+#include "stack/include/a2dp_sbc_encoder.h"
 #include "stack/include/acl_api.h"
 #include "stack/include/acl_api_types.h"
 #include "stack/include/bt_hdr.h"
@@ -190,6 +191,7 @@ public:
 
   BtifA2dpSource()
       : tx_audio_queue(nullptr),
+        tx_audio_queue_dual(nullptr),
         tx_flush(false),
         sw_audio_is_encoding(false),
         encoder_interface(nullptr),
@@ -199,6 +201,8 @@ public:
   void Reset() {
     fixed_queue_free(tx_audio_queue, nullptr);
     tx_audio_queue = nullptr;
+    fixed_queue_free(tx_audio_queue_dual, osi_free);
+    tx_audio_queue_dual = nullptr;
     tx_flush = false;
     if (!com_android_bluetooth_flags_ref_counted_native_wakelock() ||
         btif_a2dp_source_is_streaming()) {
@@ -229,6 +233,7 @@ public:
   void SetState(BtifA2dpSource::RunState state) { state_ = state; }
 
   fixed_queue_t* tx_audio_queue;
+  fixed_queue_t* tx_audio_queue_dual;
   bool tx_flush; /* Discards any outgoing data when true */
   bool sw_audio_is_encoding;
   RepeatingTimer media_alarm;
@@ -437,6 +442,7 @@ static bool btif_a2dp_source_startup(void) {
   btif_a2dp_source_cb.Reset();
   btif_a2dp_source_cb.SetState(BtifA2dpSource::kStateStartingUp);
   btif_a2dp_source_cb.tx_audio_queue = fixed_queue_new(SIZE_MAX);
+  btif_a2dp_source_cb.tx_audio_queue_dual = fixed_queue_new(SIZE_MAX);
 
   if (com_android_bluetooth_flags_a2dp_source_null_fixed_queue()) {
     if (!bluetooth::audio::a2dp::init(get_main_thread(), &a2dp_stream_callbacks,
@@ -580,6 +586,8 @@ void btif_a2dp_source_shutdown(std::promise<void> shutdown_complete_promise) {
 
   fixed_queue_free(btif_a2dp_source_cb.tx_audio_queue, nullptr);
   btif_a2dp_source_cb.tx_audio_queue = nullptr;
+  fixed_queue_free(btif_a2dp_source_cb.tx_audio_queue_dual, osi_free);
+  btif_a2dp_source_cb.tx_audio_queue_dual = nullptr;
 
   btif_a2dp_source_cb.SetState(BtifA2dpSource::kStateOff);
 
@@ -1049,6 +1057,42 @@ static void btif_a2dp_source_audio_tx_flush_event(void) {
           fixed_queue_length(btif_a2dp_source_cb.tx_audio_queue);
   btif_a2dp_source_cb.stats.tx_queue_last_flushed_us = bluetooth::common::time_get_os_boottime_us();
   fixed_queue_flush(btif_a2dp_source_cb.tx_audio_queue, osi_free);
+  if (btif_a2dp_source_cb.tx_audio_queue_dual != nullptr) {
+    fixed_queue_flush(btif_a2dp_source_cb.tx_audio_queue_dual, osi_free);
+  }
+}
+
+static bool btif_a2dp_source_enqueue_dual_callback(BT_HDR* p_buf, size_t frames_n,
+                                                   uint32_t /*bytes_read*/) {
+  if (btif_a2dp_source_cb.tx_flush || btif_a2dp_source_cb.tx_audio_queue_dual == nullptr) {
+    if (btif_a2dp_source_cb.tx_audio_queue_dual != nullptr) {
+      fixed_queue_flush(btif_a2dp_source_cb.tx_audio_queue_dual, osi_free);
+    }
+    osi_free(p_buf);
+    return false;
+  }
+  while (fixed_queue_length(btif_a2dp_source_cb.tx_audio_queue_dual) + frames_n >
+         btif_a2dp_source_dynamic_audio_buffer_size) {
+    void* dropped = fixed_queue_try_dequeue(btif_a2dp_source_cb.tx_audio_queue_dual);
+    if (dropped == nullptr) break;
+    osi_free(dropped);
+  }
+  fixed_queue_enqueue(btif_a2dp_source_cb.tx_audio_queue_dual, p_buf);
+  return true;
+}
+
+BT_HDR* btif_a2dp_source_audio_readbuf_dual(void) {
+  if (btif_a2dp_source_cb.tx_audio_queue_dual == nullptr) {
+    return nullptr;
+  }
+  return (BT_HDR*)fixed_queue_try_dequeue(btif_a2dp_source_cb.tx_audio_queue_dual);
+}
+
+void btif_a2dp_source_set_dual_active(bool active) {
+  a2dp_sbc_set_dual_enqueue_callback(active ? btif_a2dp_source_enqueue_dual_callback : nullptr);
+  if (!active && btif_a2dp_source_cb.tx_audio_queue_dual != nullptr) {
+    fixed_queue_flush(btif_a2dp_source_cb.tx_audio_queue_dual, osi_free);
+  }
 }
 
 static bool btif_a2dp_source_audio_tx_flush_req(void) {

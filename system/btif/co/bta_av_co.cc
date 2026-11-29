@@ -1519,6 +1519,34 @@ BT_HDR* bta_av_co_audio_source_data_path(const uint8_t* p_codec_info, uint32_t* 
   return bta_av_co_cb.GetNextSourceDataPacket(p_codec_info, p_timestamp);
 }
 
+bool bta_av_co_is_dual_a2dp_active(void) {
+  return btif_av_source_has_dual_peer();
+}
+
+BT_HDR* bta_av_co_audio_source_data_path_for_peer(const RawAddress& peer_address,
+                                                  const uint8_t* p_codec_info,
+                                                  uint32_t* p_timestamp) {
+  if (!btif_av_source_is_dual_peer(peer_address)) {
+    return bta_av_co_cb.GetNextSourceDataPacket(p_codec_info, p_timestamp);
+  }
+  BT_HDR* p_buf = btif_a2dp_source_audio_readbuf_dual();
+  if (p_buf == nullptr) {
+    return nullptr;
+  }
+  if (p_buf->offset < 4) {
+    osi_free(p_buf);
+    log::error("No space for timestamp in dual packet, dropped");
+    return nullptr;
+  }
+  if (!A2DP_GetPacketTimestamp(p_codec_info, (const uint8_t*)(p_buf + 1), p_timestamp) ||
+      !A2DP_BuildCodecHeader(p_codec_info, p_buf, p_buf->layer_specific)) {
+    log::error("unsupported codec type ({}) on dual peer", A2DP_GetCodecType(p_codec_info));
+    osi_free(p_buf);
+    return nullptr;
+  }
+  return p_buf;
+}
+
 void bta_av_co_audio_drop(tBTA_AV_HNDL bta_av_handle, const RawAddress& peer_address) {
   bta_av_co_cb.DataPacketWasDropped(bta_av_handle, peer_address);
 }
