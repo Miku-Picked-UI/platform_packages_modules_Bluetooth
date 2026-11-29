@@ -228,7 +228,8 @@ public class A2dpService extends ConnectableProfile {
         if (mDualA2dpObserver != null) {
             try {
                 mAdapterService.getContentResolver().unregisterContentObserver(mDualA2dpObserver);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException e) {
+                Log.w(TAG, "cleanup(): failed to unregister dual A2DP observer", e);
             }
             mDualA2dpObserver = null;
         }
