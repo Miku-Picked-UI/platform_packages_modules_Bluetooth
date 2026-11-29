@@ -902,4 +902,7 @@ uint16_t AVDT_GetL2CapChannel(uint8_t handle);
  */
 void stack_debug_avdtp_api_dump(int fd);
 
+// Miku-Picked UI: Allow AVDT media writes on multiple streaming SCBs for Dual A2DP.
+void AVDT_SetDualStreamEnabled(bool enabled);
+
 #endif /* AVDT_API_H */

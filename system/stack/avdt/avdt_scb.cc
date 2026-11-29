@@ -28,11 +28,18 @@
 #include <bluetooth/log.h>
 #include <string.h>
 
+#include <atomic>
 #include <cstdint>
 
 #include "avdt_api.h"
 #include "avdt_int.h"
 #include "avdtc_api.h"
+
+static std::atomic<bool> avdt_dual_stream_enabled{false};
+
+void AVDT_SetDualStreamEnabled(bool enabled) {
+  avdt_dual_stream_enabled.store(enabled);
+}
 #include "internal_include/bt_target.h"
 #include "osi/include/alarm.h"
 
@@ -784,7 +791,8 @@ void avdt_scb_event(AvdtpScb* p_scb, uint8_t event, tAVDT_SCB_EVT* p_data) {
 
   if (num_st_streams == 1) {
     avdtp_cb.ccb[ccb_index].scb[scb_index].curr_stream = true;
-  } else if (num_st_streams > 1 && !p_scb->curr_stream && event == AVDT_SCB_API_WRITE_REQ_EVT) {
+  } else if (num_st_streams > 1 && !p_scb->curr_stream && !avdt_dual_stream_enabled.load() &&
+             event == AVDT_SCB_API_WRITE_REQ_EVT) {
     log::error("ignore AVDT_SCB_API_WRITE_REQ_EVT");
     avdt_scb_free_pkt(p_scb, p_data);
     return;

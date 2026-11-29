@@ -115,12 +115,16 @@ static tA2DP_SBC_ENCODER_CB a2dp_sbc_encoder_cb;
 
 // Miku-Picked UI: Dual A2DP secondary SBC encoder state.
 static std::atomic<a2dp_source_enqueue_callback_t> a2dp_sbc_dual_enqueue_cb{nullptr};
+static std::atomic<bool> a2dp_sbc_dual_params_ready{false};
 static SBC_ENC_PARAMS a2dp_sbc_dual_encoder_params;
 static int16_t a2dp_sbc_dual_pcm_a[SBC_MAX_PCM_BUFFER_SIZE];
 static int16_t a2dp_sbc_dual_pcm_b[SBC_MAX_PCM_BUFFER_SIZE];
 
 void a2dp_sbc_set_dual_enqueue_callback(a2dp_source_enqueue_callback_t enqueue_callback) {
   a2dp_sbc_dual_enqueue_cb.store(enqueue_callback);
+  if (enqueue_callback == nullptr) {
+    a2dp_sbc_dual_params_ready.store(false);
+  }
 }
 
 static void a2dp_sbc_encoder_update(A2dpCodecConfig* a2dp_codec_config, bool* p_restart_input,
@@ -325,6 +329,7 @@ static void a2dp_sbc_encoder_update(A2dpCodecConfig* a2dp_codec_config, bool* p_
   memcpy(&a2dp_sbc_dual_encoder_params, &a2dp_sbc_encoder_cb.sbc_encoder_params,
          sizeof(SBC_ENC_PARAMS));
   SBC_Encoder_Init(&a2dp_sbc_dual_encoder_params);
+  a2dp_sbc_dual_params_ready.store(true);
   a2dp_sbc_encoder_cb.tx_sbc_frames = calculate_max_frames_per_packet();
 }
 
@@ -478,6 +483,11 @@ static void a2dp_sbc_encode_frames(uint8_t nb_frame) {
   while (nb_frame) {
     a2dp_source_enqueue_callback_t dual_cb = a2dp_sbc_dual_enqueue_cb.load();
     const bool dual_split = (dual_cb != nullptr && p_encoder_params->s16NumOfChannels == 2);
+    if (dual_split && !a2dp_sbc_dual_params_ready.load()) {
+      memcpy(&a2dp_sbc_dual_encoder_params, p_encoder_params, sizeof(SBC_ENC_PARAMS));
+      SBC_Encoder_Init(&a2dp_sbc_dual_encoder_params);
+      a2dp_sbc_dual_params_ready.store(true);
+    }
 
     BT_HDR* p_buf = (BT_HDR*)osi_malloc(A2DP_SBC_BUFFER_SIZE);
     BT_HDR* p_buf_b = dual_split ? (BT_HDR*)osi_malloc(A2DP_SBC_BUFFER_SIZE) : nullptr;

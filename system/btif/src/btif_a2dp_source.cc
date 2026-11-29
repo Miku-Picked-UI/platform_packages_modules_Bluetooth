@@ -1089,6 +1089,7 @@ BT_HDR* btif_a2dp_source_audio_readbuf_dual(void) {
 }
 
 void btif_a2dp_source_set_dual_active(bool active) {
+  AVDT_SetDualStreamEnabled(active);
   a2dp_sbc_set_dual_enqueue_callback(active ? btif_a2dp_source_enqueue_dual_callback : nullptr);
   if (!active && btif_a2dp_source_cb.tx_audio_queue_dual != nullptr) {
     fixed_queue_flush(btif_a2dp_source_cb.tx_audio_queue_dual, osi_free);
