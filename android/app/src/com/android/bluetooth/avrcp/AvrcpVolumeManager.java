@@ -26,6 +26,8 @@ import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.SystemProperties;
+import android.provider.Settings;
+import android.text.TextUtils;
 import android.util.Log;
 
 import com.android.bluetooth.BluetoothEventLogger;
@@ -300,6 +302,7 @@ class AvrcpVolumeManager extends AudioDeviceCallback {
                 (deviceVolume != getVolume(device, -1) ? AudioManager.FLAG_SHOW_UI : 0)
                         | AudioManager.FLAG_BLUETOOTH_ABS_VOLUME);
         storeVolumeForDevice(device, deviceVolume);
+        syncDualBtPeerVolume(device, deviceVolume, avrcpVolume);
     }
 
     /**
@@ -310,24 +313,49 @@ class AvrcpVolumeManager extends AudioDeviceCallback {
      * @param deviceVolume in range (0 - {@code mDeviceMaxVolume}) received from system.
      */
     void sendVolumeChanged(@NonNull BluetoothDevice device, int deviceVolume) {
-        if (deviceVolume == getVolume(device, -1)) {
+        int avrcpVolume = systemToAvrcpVolume(deviceVolume);
+        if (deviceVolume != getVolume(device, -1)) {
+            mVolumeEventLogger.logd(
+                    TAG,
+                    "sendVolumeChanged:"
+                            + " device="
+                            + device
+                            + " avrcpVolume="
+                            + avrcpVolume
+                            + " deviceVolume="
+                            + deviceVolume
+                            + " mDeviceMaxVolume="
+                            + mDeviceMaxVolume);
+            mNativeInterface.sendVolumeChanged(device, avrcpVolume);
+            storeVolumeForDevice(device, deviceVolume);
+        } else {
             d("sendVolumeChanged: Skipping update volume to same as current.");
+        }
+        syncDualBtPeerVolume(device, deviceVolume, avrcpVolume);
+    }
+
+    private void syncDualBtPeerVolume(
+            @NonNull BluetoothDevice sourceDevice, int deviceVolume, int avrcpVolume) {
+        String dualMac = null;
+        try {
+            dualMac =
+                    Settings.System.getString(
+                            mAdapterService.getContentResolver(), "picked_dual_bt_secondary");
+        } catch (RuntimeException ignored) {
+        }
+        if (TextUtils.isEmpty(dualMac)
+                || dualMac.equalsIgnoreCase(sourceDevice.getAddress())) {
             return;
         }
-        int avrcpVolume = systemToAvrcpVolume(deviceVolume);
-        mVolumeEventLogger.logd(
-                TAG,
-                "sendVolumeChanged:"
-                        + " device="
-                        + device
-                        + " avrcpVolume="
-                        + avrcpVolume
-                        + " deviceVolume="
-                        + deviceVolume
-                        + " mDeviceMaxVolume="
-                        + mDeviceMaxVolume);
-        mNativeInterface.sendVolumeChanged(device, avrcpVolume);
-        storeVolumeForDevice(device, deviceVolume);
+        BluetoothDevice dualDev = mAdapterService.getRemoteDevice(dualMac);
+        if (dualDev == null || !getAbsoluteVolumeSupported(dualDev)) {
+            return;
+        }
+        if (deviceVolume == getVolume(dualDev, -1)) {
+            return;
+        }
+        mNativeInterface.sendVolumeChanged(dualDev, avrcpVolume);
+        storeVolumeForDevice(dualDev, deviceVolume);
     }
 
     /** Returns whether absolute volume is supported by {@code device}. */

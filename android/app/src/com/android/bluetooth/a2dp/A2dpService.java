@@ -235,6 +235,8 @@ public class A2dpService extends ConnectableProfile {
         setCodecConfigPreference(active, sbc);
         setCodecConfigPreference(dual, sbc);
         mNativeInterface.setDualA2dpPeer(dual);
+        final int vol = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
+        mAdapterService.getAvrcpTargetService().ifPresent(avrcp -> avrcp.sendVolumeChanged(vol));
         Log.i(TAG, "Dual A2DP enabled: primary=" + active + " secondary=" + dual);
     }
 
