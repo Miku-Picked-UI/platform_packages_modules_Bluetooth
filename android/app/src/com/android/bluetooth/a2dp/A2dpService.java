@@ -190,7 +190,8 @@ public class A2dpService extends ConnectableProfile {
                     mAdapterService.getContentResolver(),
                     KEY_PICKED_DUAL_BT_DELAYS,
                     sb.toString());
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException e) {
+            Log.w(TAG, "publishPeerDelays(): failed to publish peer delays", e);
         }
     }
 
